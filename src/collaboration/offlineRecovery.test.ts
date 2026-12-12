@@ -123,6 +123,20 @@ describe("offline recovery", () => {
     }
   });
 
+  it("keeps a discarded snapshot cleared when storage denies removal", async () => {
+    const snapshot = { boardId: "discarded-board", savedAt: 1, baseRevision: 0, baseBackgroundColor: "#000", backgroundColor: "#fff", baseShapes: [], shapes: [shape("card")] };
+    await saveRecoverySnapshot(snapshot);
+    const remove = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => { throw new DOMException("Storage unavailable"); });
+    try {
+      await clearRecoverySnapshot(snapshot.boardId);
+      expect(loadRecoverySnapshot(snapshot.boardId)).toBeNull();
+      expect(journalMocks.deleteJournalRecoverySnapshot).toHaveBeenCalledWith(snapshot.boardId);
+    } finally {
+      remove.mockRestore();
+      await clearRecoverySnapshot(snapshot.boardId);
+    }
+  });
+
   it("handles remote deletions, divergent additions, and clean mutual deletions", () => {
     const base = [shape("changed"), shape("gone")];
     const local = [shape("changed", { x1: 10 }), shape("new", { name: "Local" })];
@@ -133,6 +147,7 @@ describe("offline recovery", () => {
       { shapeId: "new", fields: ["__shape"] },
     ]));
     expect(result.shapes.some((candidate) => candidate.id === "gone")).toBe(false);
+    expect(resolveRecoveryConflicts(result, local, { changed: "local", new: "local" })).toEqual(local);
     const equalAddition = shape("equal");
     expect(mergeRecoverySnapshot([], [equalAddition], [equalAddition]).conflicts).toEqual([]);
     expect(mergeRecoverySnapshot([], [], [shape("local-only")]).shapes).toHaveLength(1);

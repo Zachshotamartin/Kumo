@@ -285,6 +285,7 @@ describe("frame-aware editing commands", () => {
     const child = rectangle("child", 5, 5, 40, 40, { pageId: first.id, parentId: parent.id });
     const target = frame("target", 0, 0, 300, 200, { pageId: second.id, zIndex: 1 });
     const doc = [first, second, parent, child];
+    expect(pasteShapes(doc, [child], { destinationPageId: second.id }).pasted[0]).toMatchObject({ pageId: second.id, parentId: null });
     const options = { destinationPageId: second.id, context: { point: { x: 20, y: 20 } } };
     expect(pasteShapes(doc, [child], options).pasted[0]).toMatchObject({ pageId: second.id, parentId: null });
     expect(pasteShapes([...doc, target], [child], options).pasted[0]).toMatchObject({ pageId: second.id, parentId: target.id });

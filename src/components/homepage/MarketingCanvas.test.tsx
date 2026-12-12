@@ -84,6 +84,24 @@ describe("landing page production editor integration", () => {
     fireEvent.keyDown(canvas(), { key: "ArrowRight" });
     view.unmount();
   });
+  it("shows the compact headline on a phone and restores the edited desktop canvas on return", () => {
+    vi.stubGlobal("innerWidth", 1280);
+    const { container } = render(<MarketingCanvas logoContext="idle" logoStatus="Ready" />);
+    const resizeEditor = resize;
+    draw();
+
+    vi.stubGlobal("innerWidth", 390);
+    act(() => resizeEditor());
+    expect(screen.queryByRole("application", { name: "Kumo design canvas" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Every board can lead somewhere." })).toBeVisible();
+
+    vi.stubGlobal("innerWidth", 1280);
+    act(() => resizeEditor());
+    expect(canvas()).toBeVisible();
+    expect(container.querySelector("[data-shape-type='rectangle']")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+  });
+
   it("does not intercept login form shortcuts, paste, or page scrolling before the canvas is focused", () => {
     render(<><MarketingCanvas logoContext="idle" logoStatus="Ready" /><input aria-label="Email" /></>);
     const field = screen.getByRole("textbox", { name: "Email" });

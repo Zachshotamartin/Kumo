@@ -51,6 +51,21 @@ describe("PrototypeShareView", () => {
     open.mockRestore();
   });
 
+  it("keeps the current screen when an external link has an invalid address", async () => {
+    const nodes = prototype.document.nodes;
+    const external = { ...nodes.external, prototypeInteractions: [{ ...nodes.external.prototypeInteractions[0]!, url: "docs without a URL" }] };
+    vi.mocked(redeemPrototype).mockResolvedValue({ ...prototype, document: { nodes: { ...nodes, external } } });
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    try {
+      render(<PrototypeShareView token="secret" />);
+      fireEvent.click(await screen.findByRole("button", { name: "Open docs" }));
+      expect(open).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Continue" })).toBeVisible();
+    } finally {
+      open.mockRestore();
+    }
+  });
+
   it("shows non-password failures and handles non-Error retry failures", async () => {
     vi.mocked(redeemPrototype).mockRejectedValueOnce("offline");
     const failed = render(<PrototypeShareView token="secret" />);
