@@ -23,7 +23,7 @@ describe("PrototypeShareView", () => {
   it("renders nested descendants in a presentation-only device frame", async () => {
     vi.mocked(redeemPrototype).mockResolvedValue(prototype);
     const { container } = render(<PrototypeShareView token="secret" />);
-    expect(await screen.findByRole("button", { name: "Checkout title" })).toHaveTextContent("Checkout");
+    expect(await screen.findByText("Checkout", { selector: "div" })).toBeVisible();
     expect(container.querySelector("main")).toHaveAttribute("data-device", "phone");
     expect(redeemPrototype).toHaveBeenCalledWith("secret", "");
   });
@@ -34,7 +34,7 @@ describe("PrototypeShareView", () => {
     const password = await screen.findByLabelText("Prototype password");
     fireEvent.change(password, { target: { value: "open-sesame" } });
     fireEvent.click(screen.getByRole("button", { name: "Open prototype" }));
-    expect(await screen.findByRole("button", { name: "Checkout title" })).toBeVisible();
+    expect(await screen.findByText("Checkout", { selector: "div" })).toBeVisible();
     expect(redeemPrototype).toHaveBeenLastCalledWith("secret", "open-sesame");
   });
 
@@ -49,6 +49,21 @@ describe("PrototypeShareView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Go back" }));
     expect(await screen.findByRole("button", { name: "Continue" })).toBeVisible();
     open.mockRestore();
+  });
+
+  it("keeps the current screen when an external link has an invalid address", async () => {
+    const nodes = prototype.document.nodes;
+    const external = { ...nodes.external, prototypeInteractions: [{ ...nodes.external.prototypeInteractions[0]!, url: "docs without a URL" }] };
+    vi.mocked(redeemPrototype).mockResolvedValue({ ...prototype, document: { nodes: { ...nodes, external } } });
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    try {
+      render(<PrototypeShareView token="secret" />);
+      fireEvent.click(await screen.findByRole("button", { name: "Open docs" }));
+      expect(open).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Continue" })).toBeVisible();
+    } finally {
+      open.mockRestore();
+    }
   });
 
   it("shows non-password failures and handles non-Error retry failures", async () => {
@@ -87,11 +102,11 @@ describe("PrototypeShareView", () => {
       } },
     } as never);
     const { container } = render(<PrototypeShareView token="secret" />);
-    fireEvent.click(await screen.findByRole("button", { name: "Choice" }));
-    fireEvent.click(screen.getByRole("button", { name: "rectangle" }));
+    fireEvent.click(await screen.findByLabelText("Choice"));
+    fireEvent.click(screen.getByLabelText("rectangle"));
     fireEvent.click(screen.getByRole("button", { name: "No destination" }));
     expect(container.querySelector("main")).toHaveAttribute("data-device", "none");
-    expect(screen.getByRole("button", { name: "Choice" })).toHaveStyle({ borderRadius: "50%", background: "transparent" });
+    expect(screen.getByLabelText("Choice")).toHaveStyle({ borderRadius: "50%", background: "transparent" });
   });
 
   it("handles prototypes without frames and ignores results after unmount", async () => {

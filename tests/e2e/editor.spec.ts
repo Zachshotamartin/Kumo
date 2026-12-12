@@ -516,6 +516,25 @@ test.describe("editor regression workflows", () => {
     await expect(page.getByRole("textbox", { name: "Rename Source concepts copy" })).toHaveCount(0);
   });
 
+  test("pastes a copied layer onto the active page and undoes it there", async ({ page }) => {
+    await page.getByRole("button", { name: "Add page" }).click();
+    const source = page.getByRole("textbox", { name: "Rename Page 1" });
+    const destination = page.getByRole("textbox", { name: "Rename Page 2" });
+    await source.focus();
+    await page.getByRole("button", { name: "Ochre card", exact: true }).click();
+    await page.keyboard.press("ControlOrMeta+c");
+    await destination.focus();
+    const canvas = page.getByRole("application", { name: "Kumo design canvas" });
+    await canvas.press("ControlOrMeta+v");
+    await expect(page.getByRole("button", { name: "Ochre card copy", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.locator("[data-shape-id]")).toHaveCount(0);
+    await page.getByRole("button", { name: "Redo", exact: true }).click();
+    await expect(page.locator("[data-shape-id]")).toHaveCount(1);
+    await source.focus();
+    await expect(page.locator("[data-shape-id]")).toHaveCount(2);
+  });
+
   test("applies auto layout immediately and keeps frame children editable in the layer tree", async ({ page }) => {
     await page.getByRole("button", { name: "Product note", exact: true }).click();
     await page.getByRole("button", { name: "Ochre card", exact: true }).click({ modifiers: ["Shift"] });

@@ -6,7 +6,7 @@ import { displayTextLines } from "../../editor/layout";
 import { shapeBounds } from "../../editor/geometry";
 import { shapePathData, vectorNetworkPathData, vectorPathData } from "../../editor/graphics";
 import { shapeAppearanceStyle } from "../../editor/shapeAppearance";
-import { interactionForTrigger, shapesInPrototypeFrame, startPrototypeFrame, type PrototypeInteraction } from "../../editor/prototype";
+import { safeExternalUrl, interactionForTrigger, shapesInPrototypeFrame, startPrototypeFrame, type PrototypeInteraction } from "../../editor/prototype";
 import { resolveVariables, swapInstanceVariant } from "../../editor/designSystem";
 import { frameClipInsets } from "../../editor/snapping";
 import { setPresentationFrameId, setPresentationMode } from "../../features/editor/editorSlice";
@@ -18,16 +18,6 @@ import styles from "./EditorWorkspace.module.css";
 import { fontFeatureCss, fontVariationCss, prototypeConditionMatches, type VariableValue } from "../../platform/productCapabilities";
 import { connectorRenderBounds, prototypeFlows } from "../../editor/advancedFeatures";
 import { AdvancedShapeContent } from "./AdvancedShapeContent";
-
-const safeExternalUrl = (value?: string) => {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null;
-  } catch {
-    return null;
-  }
-};
 
 const PrototypeVector = ({ shape }: { shape: Shape }) => {
   const bounds = shapeBounds(shape);

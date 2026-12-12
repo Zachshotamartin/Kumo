@@ -13,6 +13,7 @@ import { EditorCanvasView } from "../editor/EditorCanvasView";
 import KumoLogo from "../brand/KumoLogo";
 import type { KumoLogoContext } from "../brand/KumoLogoConfig";
 import { layoutMarketingShapes, MARKETING_MOBILE_MAX_WIDTH, MARKETING_STATUS_SHAPE_ID } from "./marketingCanvasModel";
+import MarketingCanvasPreview from "./MarketingCanvasPreview";
 import styles from "./MarketingCanvas.module.css";
 
 interface MarketingCanvasProps { logoContext: KumoLogoContext; logoStatus: string; showLogo?: boolean }
@@ -33,6 +34,7 @@ const LandingEditor = ({ logoContext, logoStatus, showLogo = true }: MarketingCa
   const previousStatus = useRef(logoStatus);
   const sizeRef = useRef({ width: 1000, height: 1000, mobile: false });
   const [ready, setReady] = useState(false);
+  const [compact, setCompact] = useState(false);
   const [media] = useState(createLocalAssets);
   useLayoutEffect(() => { statusRef.current = logoStatus; }, [logoStatus]);
 
@@ -67,8 +69,11 @@ const LandingEditor = ({ logoContext, logoStatus, showLogo = true }: MarketingCa
       if (key === previousSize) return;
       previousSize = key;
       sizeRef.current = size;
-      if (!edited.current) reset();
-      setReady(true);
+      setCompact(size.mobile);
+      if (!size.mobile) {
+        if (!edited.current) reset();
+        setReady(true);
+      }
     };
     resize();
     if (typeof ResizeObserver === "undefined") return;
@@ -89,7 +94,8 @@ const LandingEditor = ({ logoContext, logoStatus, showLogo = true }: MarketingCa
 
   return (
     <div ref={rootRef} className={styles.marketingCanvas} data-context={logoContext}>
-      <div className={styles.editorSurface} onPointerDownCapture={() => { edited.current = true; }} onKeyDownCapture={() => { edited.current = true; }}>
+      {compact && <MarketingCanvasPreview logoContext={logoContext} logoStatus={logoStatus} />}
+      <div className={styles.editorSurface} hidden={compact} onPointerDownCapture={() => { edited.current = true; }} onKeyDownCapture={() => { edited.current = true; }}>
         {ready && <EditorCanvasView
           actions={actions} updateMyPresence={noPresence} showCommentPins={false} embedded
           headingShapeId="marketing-headline" mediaRepository={media}
