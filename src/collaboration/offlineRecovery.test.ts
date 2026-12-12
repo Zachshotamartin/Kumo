@@ -87,8 +87,40 @@ describe("offline recovery", () => {
     const local = [shape("one", { name: "Local" })];
     const merged = mergeRecoverySnapshot(base, remote, local);
     expect(merged.shapes.find((candidate) => candidate.id === "one")?.name).toBe("Remote");
-    expect(resolveRecoveryConflicts(merged, remote, local, { one: "local", "delete-conflict": "local" })).toEqual([expect.objectContaining({ id: "one", name: "Local" })]);
-    expect(resolveRecoveryConflicts(merged, remote, local, {})).toEqual(expect.arrayContaining([expect.objectContaining({ id: "one", name: "Remote" }), expect.objectContaining({ id: "delete-conflict" })]));
+    expect(resolveRecoveryConflicts(merged, local, { one: "local", "delete-conflict": "local" })).toEqual([expect.objectContaining({ id: "one", name: "Local" })]);
+    expect(resolveRecoveryConflicts(merged, local, {})).toEqual(expect.arrayContaining([expect.objectContaining({ id: "one", name: "Remote" }), expect.objectContaining({ id: "delete-conflict" })]));
+  });
+
+  it("keeps independent edits on a layer when choosing either side of its conflict", () => {
+    const base = [shape("card", { name: "Original", borderWidth: 1, backgroundColor: "#111" })];
+    const remote = [{ ...base[0]!, name: "Online", borderWidth: 4 }];
+    const local = [{ ...base[0]!, name: "Offline", backgroundColor: "#fff" }];
+    const merge = mergeRecoverySnapshot(base, remote, local);
+    expect(merge.conflicts).toEqual([{ shapeId: "card", fields: ["name"] }]);
+    expect(resolveRecoveryConflicts(merge, local, {})).toEqual([{ ...remote[0], backgroundColor: "#fff" }]);
+    expect(resolveRecoveryConflicts(merge, local, { card: "local" })).toEqual([{ ...local[0], borderWidth: 4 }]);
+  });
+
+  it("still journals and hydrates offline work when the browser storage quota is full", async () => {
+    const snapshot = { boardId: "quota-board", savedAt: 1, baseRevision: 0, baseBackgroundColor: "#000", backgroundColor: "#fff", baseShapes: [], shapes: [shape("card")] };
+    const mutation = { id: "update", boardId: "quota-board", createdAt: 1, kind: "settings" as const, payload: { title: "Offline" } };
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("Full", "QuotaExceededError"); });
+    try {
+      await saveRecoverySnapshot(snapshot);
+      await queueBoardMutation(mutation);
+      expect(journalMocks.journalRecoverySnapshot).toHaveBeenCalledWith(snapshot);
+      expect(journalMocks.journalMutation).toHaveBeenCalledWith(mutation);
+      const restored = { ...snapshot, boardId: "restored-board" };
+      journalMocks.readJournalRecoverySnapshot.mockResolvedValueOnce(restored);
+      await expect(hydrateRecoverySnapshot(restored.boardId)).resolves.toEqual(restored);
+      expect(loadRecoverySnapshot(restored.boardId)).toEqual(restored);
+      expect(await hydrateQueuedMutations()).toEqual([mutation]);
+      await clearRecoverySnapshot(restored.boardId);
+      await clearRecoverySnapshot(snapshot.boardId);
+      await removeQueuedMutation(mutation.id);
+    } finally {
+      write.mockRestore();
+    }
   });
 
   it("handles remote deletions, divergent additions, and clean mutual deletions", () => {

@@ -34,27 +34,40 @@ export type RecoveryResolution = "remote" | "local";
 const RECOVERY_PREFIX = "kumo:recovery:";
 const QUEUE_KEY = "kumo:offline-queue";
 
-const localStorage = (): Storage | null => {
+// The synchronous cache also serves the recovery panel. IndexedDB stays the
+// durable copy when storage is full or disabled for the origin.
+const memoryCache = new Map<string, string | null>();
+
+const readCache = (key: string): string | null => {
   if (typeof window === "undefined") return null;
+  if (memoryCache.has(key)) return memoryCache.get(key) ?? null;
   try {
-    return window.localStorage;
+    return window.localStorage.getItem(key);
   } catch {
     return null;
+  }
+};
+
+const writeCache = (key: string, value: string | null) => {
+  if (typeof window === "undefined") return;
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+    memoryCache.delete(key);
+  } catch {
+    memoryCache.set(key, value);
   }
 };
 
 export const recoveryKey = (boardId: string) => `${RECOVERY_PREFIX}${boardId}`;
 
 export const saveRecoverySnapshot = (snapshot: RecoverySnapshot) => {
-  const storage = localStorage();
-  if (storage) storage.setItem(recoveryKey(snapshot.boardId), JSON.stringify(snapshot));
+  writeCache(recoveryKey(snapshot.boardId), JSON.stringify(snapshot));
   return journalRecoverySnapshot(snapshot).catch(() => undefined);
 };
 
 export const loadRecoverySnapshot = (boardId: string): RecoverySnapshot | null => {
-  const storage = localStorage();
-  if (!storage) return null;
-  const value = storage.getItem(recoveryKey(boardId));
+  const value = readCache(recoveryKey(boardId));
   if (!value) return null;
   try {
     const parsed = JSON.parse(value) as RecoverySnapshot;
@@ -65,7 +78,7 @@ export const loadRecoverySnapshot = (boardId: string): RecoverySnapshot | null =
 };
 
 export const clearRecoverySnapshot = (boardId: string) => {
-  localStorage()?.removeItem(recoveryKey(boardId));
+  writeCache(recoveryKey(boardId), null);
   return deleteJournalRecoverySnapshot(boardId).catch(() => undefined);
 };
 
@@ -73,16 +86,13 @@ export const hydrateRecoverySnapshot = async (boardId: string) => {
   const cached = loadRecoverySnapshot(boardId);
   const journaled = await readJournalRecoverySnapshot(boardId).catch(() => null);
   const selected = !cached ? journaled : !journaled ? cached : cached.savedAt >= journaled.savedAt ? cached : journaled;
-  const storage = localStorage();
-  if (selected && storage) storage.setItem(recoveryKey(boardId), JSON.stringify(selected));
+  if (selected) writeCache(recoveryKey(boardId), JSON.stringify(selected));
   return selected;
 };
 
 export const queuedMutations = (): QueuedBoardMutation[] => {
-  const storage = localStorage();
-  if (!storage) return [];
   try {
-    const parsed = JSON.parse(storage.getItem(QUEUE_KEY) ?? "[]");
+    const parsed = JSON.parse(readCache(QUEUE_KEY) ?? "[]");
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -90,15 +100,13 @@ export const queuedMutations = (): QueuedBoardMutation[] => {
 };
 
 export const queueBoardMutation = (mutation: QueuedBoardMutation) => {
-  const storage = localStorage();
   const current = queuedMutations().filter((candidate) => candidate.id !== mutation.id);
-  if (storage) storage.setItem(QUEUE_KEY, JSON.stringify([...current, mutation]));
+  writeCache(QUEUE_KEY, JSON.stringify([...current, mutation]));
   return journalMutation(mutation).catch(() => undefined);
 };
 
 export const removeQueuedMutation = (id: string) => {
-  const storage = localStorage();
-  if (storage) storage.setItem(QUEUE_KEY, JSON.stringify(queuedMutations().filter((mutation) => mutation.id !== id)));
+  writeCache(QUEUE_KEY, JSON.stringify(queuedMutations().filter((mutation) => mutation.id !== id)));
   return deleteJournalMutation(id).catch(() => undefined);
 };
 
@@ -111,8 +119,7 @@ export const hydrateQueuedMutations = async () => {
     if (!current || mutation.createdAt >= current.createdAt) merged.set(mutation.id, mutation);
   });
   const result = [...merged.values()].sort((left, right) => left.createdAt - right.createdAt);
-  const storage = localStorage();
-  if (storage) storage.setItem(QUEUE_KEY, JSON.stringify(result));
+  writeCache(QUEUE_KEY, JSON.stringify(result));
   return result;
 };
 
@@ -166,19 +173,27 @@ export const mergeRecoverySnapshot = (base: Shape[], remote: Shape[], local: Sha
 
 export const resolveRecoveryConflicts = (
   merge: RecoveryMerge,
-  remote: Shape[],
   local: Shape[],
   resolutions: Record<string, RecoveryResolution>
 ): Shape[] => {
-  const remoteById = new Map(remote.map((shape) => [shape.id, shape]));
   const localById = new Map(local.map((shape) => [shape.id, shape]));
-  const conflictIds = new Set(merge.conflicts.map((conflict) => conflict.shapeId));
   const resolved = new Map(merge.shapes.map((shape) => [shape.id, shape]));
-  conflictIds.forEach((shapeId) => {
-    const choice = resolutions[shapeId] ?? "remote";
-    const chosen = choice === "local" ? localById.get(shapeId) : remoteById.get(shapeId);
-    if (chosen) resolved.set(shapeId, chosen);
-    else resolved.delete(shapeId);
+  merge.conflicts.forEach(({ shapeId, fields }) => {
+    // The merge already contains the remote value for each conflicting field.
+    if (resolutions[shapeId] !== "local") return;
+    const chosen = localById.get(shapeId);
+    if (!chosen) {
+      resolved.delete(shapeId);
+    } else if (fields.includes("__shape") || fields.includes("__deleted")) {
+      resolved.set(shapeId, chosen);
+    } else {
+      const next = { ...resolved.get(shapeId)! };
+      for (const field of fields) {
+        if (Object.hasOwn(chosen, field)) Object.assign(next, { [field]: chosen[field as keyof Shape] });
+        else Reflect.deleteProperty(next, field);
+      }
+      resolved.set(shapeId, next);
+    }
   });
   return [...resolved.values()].sort((left, right) => left.zIndex - right.zIndex || left.id.localeCompare(right.id));
 };
