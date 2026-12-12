@@ -3,8 +3,7 @@ import type { KumoLogoContext } from "../brand/KumoLogoConfig";
 import { layoutMarketingShapes, MARKETING_MOBILE_MAX_WIDTH } from "./marketingCanvasModel";
 import styles from "./MarketingCanvas.module.css";
 
-// Paint the same document before the interactive editor module is available.
-// Authentication controls can become usable without downloading the editor.
+// The read-only document used while the editor loads and on stacked screens.
 const MarketingCanvasPreview = ({ logoContext, logoStatus }: { logoContext: KumoLogoContext; logoStatus: string }) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 1000, height: 1000, mobile: false });
@@ -22,7 +21,7 @@ const MarketingCanvasPreview = ({ logoContext, logoStatus }: { logoContext: Kumo
   }, []);
   const shapes = layoutMarketingShapes(logoStatus, size.width, size.height, size.mobile);
   return (
-    <div ref={rootRef} className={styles.marketingCanvas} data-context={logoContext} aria-label="Loading interactive canvas">
+    <div ref={rootRef} className={styles.marketingCanvas} data-context={logoContext}>
       {shapes.filter((shape) => !shape.hidden).map((shape) => {
         const Tag = shape.id === "marketing-headline" ? "h1" : "div";
         return <Tag key={shape.id} style={{

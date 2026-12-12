@@ -77,3 +77,24 @@ test("landing copy uses the editor's text editing and shortcuts stay out of the 
   });
   expect(layers.canvas).toBeGreaterThan(layers.decoration);
 });
+
+test("the phone layout shows its headline after a desktop edit and preserves the desktop session", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.goto("/");
+  const canvas = page.getByRole("application", { name: "Kumo design canvas" });
+  const bounds = (await canvas.boundingBox())!;
+  await rectangle(page, bounds.x + 140, bounds.y + 150);
+  const shapes = page.locator("[data-shape-type='rectangle']");
+  await expect(shapes).toHaveCount(1);
+
+  await page.setViewportSize({ width: 390, height: 820 });
+  const headline = page.getByRole("heading", { level: 1, name: "Every board can lead somewhere." });
+  await expect(headline).toBeInViewport({ ratio: 1 });
+  await expect(canvas).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await expect(shapes).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(shapes).toHaveCount(0);
+});
