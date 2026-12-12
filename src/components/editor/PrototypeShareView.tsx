@@ -1,66 +1,108 @@
 import { ArrowLeft, LockSimple } from "@phosphor-icons/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { Shape } from "../../classes/shape";
 import { normalizeShape, shapeBounds } from "../../editor/geometry";
+import { isEffectivelyHidden } from "../../editor/hierarchy";
+import { safeExternalUrl, shapesInPrototypeFrame } from "../../editor/prototype";
 import { redeemPrototype } from "../../services/platformRepository";
 import ui from "../ui/Ui.module.css";
 import styles from "./PrototypeShareView.module.css";
 
-const PrototypeShareView = ({ token }: { token: string }) => {
+const SharedPrototype = ({ token }: { token: string }) => {
   const [password, setPassword] = useState("");
+  const [attempt, setAttempt] = useState<{ password: string } | null>(null);
+  const [pending, setPending] = useState(true);
   const [prototype, setPrototype] = useState<Awaited<ReturnType<typeof redeemPrototype>> | null>(null);
-  const [frameId, setFrameId] = useState<string | null>(null);
-  const [, setHistory] = useState<string[]>([]);
+  const [trail, setTrail] = useState<string[]>([]);
   const [needsPassword, setNeedsPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const load = async (secret = "") => {
-    try { const result = await redeemPrototype(token, secret); setPrototype(result); setFrameId(result.startShapeId); setNeedsPassword(false); setError(null); }
-    catch (caught) { const message = caught instanceof Error ? caught.message : "Prototype could not be opened."; setNeedsPassword(/password/i.test(message)); setError(message); }
-  };
+
   useEffect(() => {
     let active = true;
-    void redeemPrototype(token, "").then((result) => {
+    void redeemPrototype(token, attempt?.password ?? "").then((result) => {
       if (!active) return;
       setPrototype(result);
-      setFrameId(result.startShapeId);
       setNeedsPassword(false);
       setError(null);
     }).catch((caught) => {
       if (!active) return;
       const message = caught instanceof Error ? caught.message : "Prototype could not be opened.";
-      setNeedsPassword(/password/i.test(message));
-      setError(message);
+      const protectedLink = /password/i.test(message);
+      setNeedsPassword(protectedLink);
+      setError(!protectedLink || attempt ? message : null);
+    }).finally(() => {
+      if (active) setPending(false);
     });
     return () => { active = false; };
-  }, [token]);
-  const shapes = useMemo(() => Object.values((prototype?.document.nodes ?? {}) as Record<string, unknown>).map((value) => normalizeShape(value as Shape)), [prototype]);
-  const frames = shapes.filter((shape) => shape.type === "frame");
-  const active = frames.find((frame) => frame.id === frameId) ?? frames.find((frame) => frame.prototypeStart) ?? frames[0];
-  const children = useMemo(() => {
-    if (!active) return [];
-    const included = new Set([active.id]);
-    let changed = true;
-    while (changed) {
-      changed = false;
-      shapes.forEach((shape) => {
-        if (shape.parentId && included.has(shape.parentId) && !included.has(shape.id)) { included.add(shape.id); changed = true; }
-      });
-    }
-    return shapes.filter((shape) => included.has(shape.id));
-  }, [active, shapes]);
-  const bounds = active ? shapeBounds(active) : { x: 0, y: 0, width: 1000, height: 700 };
-  const navigate = (destinationId?: string) => { if (!destinationId || !active) return; setHistory((current) => [...current, active.id]); setFrameId(destinationId); };
-  const goBack = () => setHistory((current) => { const next = [...current]; const target = next.pop(); if (target) setFrameId(target); return next; });
+  }, [token, attempt]);
+
+  const shapes = useMemo(() => Object.values((prototype?.document.nodes ?? {}) as Record<string, Shape>)
+    .map(normalizeShape), [prototype]);
+  const frames = useMemo(() => shapes.filter((shape) => shape.type === "frame" && !isEffectivelyHidden(shapes, shape))
+    .sort((left, right) => left.zIndex - right.zIndex || left.id.localeCompare(right.id)), [shapes]);
+  const frameId = trail.at(-1) ?? prototype?.startShapeId;
+  const frame = frames.find((candidate) => candidate.id === frameId)
+    ?? frames.find((candidate) => candidate.prototypeStart) ?? frames[0];
+  const layers = useMemo(() => frame ? shapesInPrototypeFrame(shapes, frame.id)
+    .filter((shape) => shape.id !== frame.id && !isEffectivelyHidden(shapes, shape))
+    .sort((left, right) => left.zIndex - right.zIndex || left.id.localeCompare(right.id)) : [], [shapes, frame]);
+  const bounds = frame && shapeBounds(frame);
+
   return <main className={styles.page} data-device={prototype?.deviceFrame ?? "none"}>
-    <header><button type="button" className={`${ui.button} ${ui.buttonGhost}`} onClick={() => { const url = new URL(window.location.href); url.searchParams.delete("prototype"); window.location.assign(url.toString()); }}><ArrowLeft aria-hidden="true" /> Back to Kumo</button><strong>{prototype?.title ?? "Prototype"}</strong><span>{frames.length} screens</span></header>
-    {needsPassword && <form className={styles.password} onSubmit={(event) => { event.preventDefault(); void load(password); }}><LockSimple aria-hidden="true" /><h1>Password protected</h1><input aria-label="Prototype password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} /><button className={`${ui.button} ${ui.buttonPrimary}`} type="submit">Open prototype</button></form>}
-    {!needsPassword && !prototype && <p role="status">Opening prototype…</p>}
-    {prototype && active && <div className={styles.device}><div className={styles.stage} style={{ aspectRatio: `${bounds.width} / ${bounds.height}`, background: active.backgroundColor ?? "#fff" }}>{children.filter((shape) => shape.id !== active.id).map((shape) => {
-      const item = shapeBounds(shape); const interaction = shape.prototypeInteractions?.find((candidate) => candidate.trigger === "click");
-      return <button type="button" key={shape.id} className={styles.layer} aria-label={shape.name ?? shape.text ?? shape.type} style={{ left: `${(item.x - bounds.x) / bounds.width * 100}%`, top: `${(item.y - bounds.y) / bounds.height * 100}%`, width: `${item.width / bounds.width * 100}%`, height: `${item.height / bounds.height * 100}%`, background: shape.backgroundColor ?? "transparent", borderRadius: shape.type === "ellipse" ? "50%" : shape.borderRadius, color: shape.color }} onClick={() => { if (!interaction) return; if (interaction.action === "back") goBack(); else if (interaction.action === "open-url" && interaction.url) window.open(interaction.url, "_blank", "noopener,noreferrer"); else navigate(interaction.destinationId); }}>{shape.type === "text" ? shape.text : null}</button>;
-    })}</div></div>}
-    {prototype && !active && <p>This prototype has no frames yet.</p>}{error && !needsPassword && <p className={styles.error} role="alert">{error}</p>}
+    <header>
+      <button type="button" className={`${ui.button} ${ui.buttonGhost}`} onClick={() => {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("prototype");
+        window.location.assign(url.toString());
+      }}><ArrowLeft aria-hidden="true" /> Back to Kumo</button>
+      <strong>{prototype?.title ?? "Prototype"}</strong>
+      <span>{frames.length} screens</span>
+    </header>
+    {needsPassword && <form className={styles.password} onSubmit={(event) => {
+      event.preventDefault();
+      setPending(true);
+      setError(null);
+      setAttempt({ password });
+    }}>
+      <LockSimple aria-hidden="true" /><h1>Password protected</h1>
+      <input aria-label="Prototype password" autoComplete="current-password" type="password" value={password}
+        onChange={(event) => setPassword(event.target.value)} />
+      <button className={`${ui.button} ${ui.buttonPrimary}`} type="submit" disabled={pending}>Open prototype</button>
+    </form>}
+    {pending && !needsPassword && <p role="status">Opening prototype…</p>}
+    {frame && bounds && <div className={styles.device}><div className={styles.stage}
+      style={{ aspectRatio: `${Math.max(1, bounds.width)} / ${Math.max(1, bounds.height)}`, background: frame.backgroundColor ?? "#fff" }}>
+      {layers.map((shape) => {
+        const item = shapeBounds(shape);
+        const interaction = shape.prototypeInteractions?.find((candidate) => candidate.trigger === "click");
+        const style: CSSProperties = {
+          left: `${(item.x - bounds.x) / Math.max(1, bounds.width) * 100}%`,
+          top: `${(item.y - bounds.y) / Math.max(1, bounds.height) * 100}%`,
+          width: `${item.width / Math.max(1, bounds.width) * 100}%`,
+          height: `${item.height / Math.max(1, bounds.height) * 100}%`,
+          background: shape.backgroundColor ?? "transparent",
+          borderRadius: shape.type === "ellipse" ? "50%" : shape.borderRadius,
+          color: shape.color,
+        };
+        const label = shape.name ?? shape.text ?? shape.type;
+        const content = shape.type === "text" ? shape.text : null;
+        if (!interaction) return <div key={shape.id} className={styles.layer} style={style}
+          role={shape.type === "text" ? undefined : "img"} aria-label={shape.type === "text" ? undefined : label}>{content}</div>;
+        return <button key={shape.id} type="button" className={styles.layer} aria-label={label} style={style} onClick={() => {
+          if (interaction.action === "back") setTrail((current) => current.slice(0, -1));
+          else if (interaction.action === "open-url" && interaction.url) {
+            const url = safeExternalUrl(interaction.url);
+            if (url) window.open(url, "_blank", "noopener,noreferrer");
+          } else if (interaction.destinationId && frames.some((candidate) => candidate.id === interaction.destinationId)) {
+            setTrail((current) => [...current, interaction.destinationId!]);
+          }
+        }}>{content}</button>;
+      })}
+    </div></div>}
+    {prototype && !frame && <p>This prototype has no frames yet.</p>}
+    {error && <p className={styles.error} role="alert">{error}</p>}
   </main>;
 };
 
+const PrototypeShareView = ({ token }: { token: string }) => <SharedPrototype key={token} token={token} />;
 export default PrototypeShareView;

@@ -3,6 +3,16 @@ import { descendantIds } from "./hierarchy";
 
 export type PrototypeInteraction = NonNullable<Shape["prototypeInteractions"]>[number];
 
+export const safeExternalUrl = (value?: string) => {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+};
+
 export const prototypeFrames = (shapes: Shape[]) => shapes
   .filter((shape) => shape.type === "frame" && !shape.parentId && !shape.hidden)
   .sort((left, right) => left.zIndex - right.zIndex);
