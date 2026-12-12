@@ -340,6 +340,7 @@ export const useEditorActionsCore = ({
       }
       const result = pasteShapes(board.shapes, clipboard, {
         context,
+        destinationPageId: editor.currentPageId,
         sourceParentBounds: editor.clipboardParentBounds,
       });
       commitShapes(result.shapes);
@@ -358,7 +359,7 @@ export const useEditorActionsCore = ({
         error: error instanceof Error ? error.message : "We couldn't paste these assets.",
       }));
     }
-  }, [board.id, board.shapes, canEdit, cloneBoardAssets, commitShapes, dispatch, editor.clipboard, editor.clipboardBoardId, editor.clipboardParentBounds]);
+  }, [board.id, board.shapes, canEdit, cloneBoardAssets, commitShapes, dispatch, editor.clipboard, editor.clipboardBoardId, editor.clipboardParentBounds, editor.currentPageId]);
 
   const orderSelected = useCallback(
     (mode: OrderMode) => commitShapes(orderShapes(board.shapes, selectedIds, mode)),

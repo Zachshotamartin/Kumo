@@ -278,6 +278,21 @@ describe("frame-aware editing commands", () => {
     expect([result.pasted[0]?.x1, result.pasted[0]?.y1]).toEqual([540, 280]);
   });
 
+  it("uses only the active page's frames for a paste at a canvas point", () => {
+    const first = rectangle("first", 0, 0, 0, 0, { type: "page-resource", pageOrder: 0 });
+    const second = rectangle("second", 0, 0, 0, 0, { type: "page-resource", pageOrder: 1 });
+    const parent = frame("source-frame", 0, 0, 300, 200, { pageId: first.id, zIndex: 8 });
+    const child = rectangle("child", 5, 5, 40, 40, { pageId: first.id, parentId: parent.id });
+    const target = frame("target", 0, 0, 300, 200, { pageId: second.id, zIndex: 1 });
+    const doc = [first, second, parent, child];
+    const options = { destinationPageId: second.id, context: { point: { x: 20, y: 20 } } };
+    expect(pasteShapes(doc, [child], options).pasted[0]).toMatchObject({ pageId: second.id, parentId: null });
+    expect(pasteShapes([...doc, target], [child], options).pasted[0]).toMatchObject({ pageId: second.id, parentId: target.id });
+    const subtree = pasteShapes(doc, [parent, child], options).pasted;
+    expect(subtree.every((shape) => shape.pageId === second.id)).toBe(true);
+    expect(subtree.find((shape) => shape.type === "rectangle")?.parentId).toBe(subtree.find((shape) => shape.type === "frame")?.id);
+  });
+
   it("centers only an axis that cannot preserve its source-frame coordinate", () => {
     const target = frame("f2", 500, 250, 100, 100);
     const copied = rectangle("c1", 180, 110, 50, 20, { parentId: "source" });

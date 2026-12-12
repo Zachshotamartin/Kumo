@@ -13,6 +13,7 @@ import {
   rootSelectionIds,
 } from "./hierarchy";
 import type { Bounds, PasteContext, Point } from "./types";
+import { documentPages, shapesOnPage } from "./workspace";
 
 export type AlignMode = "left" | "horizontal-center" | "right" | "top" | "vertical-center" | "bottom";
 export type OrderMode = "front" | "forward" | "backward" | "back";
@@ -146,7 +147,8 @@ const cloneShapeTree = (
   shapeIdMap: Map<string, string>,
   targetParentId: string | null | undefined,
   rootZIndex: number,
-  isRoot = true
+  isRoot = true,
+  destinationPageId?: string
 ): Shape => {
   const sourceGroupId = shape.groupId ?? null;
   let groupId: string | null = null;
@@ -158,6 +160,7 @@ const cloneShapeTree = (
   const internalId = (value: string | null | undefined) => value ? shapeIdMap.get(value) : undefined;
   return normalizeShape({
     ...shape,
+    ...(destinationPageId ? { pageId: destinationPageId } : {}),
     id: shapeIdMap.get(shape.id)!,
     name: isRoot ? `${shape.name ?? shape.type} copy` : shape.name,
     groupId,
@@ -205,7 +208,8 @@ const cloneShapeTree = (
               shapeIdMap,
               targetParentId,
               child.zIndex,
-              false
+              false,
+              destinationPageId
             )
           ),
         }
@@ -221,7 +225,8 @@ const cloneShapeTree = (
               shapeIdMap,
               targetParentId,
               child.zIndex,
-              false
+              false,
+              destinationPageId
             )
           ),
         }
@@ -233,7 +238,8 @@ const cloneIntoDocument = (
   shapes: Shape[],
   sources: Shape[],
   offset: number | Point,
-  targetParentId?: string | null
+  targetParentId?: string | null,
+  destinationPageId?: string
 ): { shapes: Shape[]; duplicated: Shape[]; duplicatedIds: string[] } => {
   if (sources.length === 0) {
     return { shapes, duplicated: [], duplicatedIds: [] };
@@ -262,7 +268,9 @@ const cloneIntoDocument = (
       groupCounts,
       shapeIdMap,
       targetParentId,
-      highestZ + index + 1
+      highestZ + index + 1,
+      true,
+      destinationPageId
     )
   );
 
@@ -368,6 +376,7 @@ export const copyShapes = (
 export interface PasteOptions {
   offset?: number | Point;
   context?: PasteContext;
+  destinationPageId?: string | null;
   /** Bounds of the source selection's former parent, used to preserve frame-relative coordinates. */
   sourceParentBounds?: Bounds | null;
 }
@@ -443,12 +452,22 @@ export const pasteShapes = (
   options: PasteOptions | number = {}
 ): { shapes: Shape[]; pasted: Shape[]; pastedIds: string[] } => {
   const normalizedOptions = typeof options === "number" ? { offset: options } : options;
-  const placement = pastePlacement(shapes, clipboard, normalizedOptions);
+  const pages = documentPages(shapes);
+  const destinationPage = "destinationPageId" in normalizedOptions
+    ? pages.find((page) => page.id === normalizedOptions.destinationPageId) ?? pages[0]
+    : undefined;
+  const targetShapes = destinationPage ? shapesOnPage(shapes, destinationPage.id) : shapes;
+  const placement = pastePlacement(targetShapes, clipboard, normalizedOptions);
+  const targetIds = new Set(targetShapes.map((shape) => shape.id));
+  const copiedIds = new Set(clipboard.map((shape) => shape.id));
+  const detachFromOtherPage = destinationPage && clipboard.some((shape) =>
+    shape.parentId && !copiedIds.has(shape.parentId) && !targetIds.has(shape.parentId));
   const result = cloneIntoDocument(
     shapes,
     orderedShapes(clipboard),
     placement.offset,
-    placement.targetParentId
+    placement.targetParentId === undefined && detachFromOtherPage ? null : placement.targetParentId,
+    destinationPage?.id
   );
   return {
     shapes: result.shapes,
